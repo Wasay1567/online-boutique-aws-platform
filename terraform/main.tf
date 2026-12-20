@@ -4,6 +4,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    http = {
+      source  = "hashicorp/http"
+      version = "~> 3.0"
+    }
+
   }
 }
 
@@ -20,6 +25,10 @@ data "aws_availability_zones" "available_zones" {
   }
 }
 
+
+data "http" "my_ip" {
+  url = "https://checkip.amazonaws.com"
+}
 
 module "vpc" {
   source  = "terraform-aws-modules/vpc/aws"
@@ -57,12 +66,12 @@ module "eks" {
   source  = "terraform-aws-modules/eks/aws"
   version = "21.30.2"
 
-  cluster_name    = var.eks_cluster_name
-  cluster_version = "1.35"
+  name               = var.eks_cluster_name
+  kubernetes_version = "1.36"
 
-  cluster_endpoint_public_access       = true
-  cluster_endpoint_private_access      = true
-  cluster_endpoint_public_access_cidrs = ["YOUR_PUBLIC_IP/32"]
+  endpoint_public_access       = true
+  endpoint_private_access      = true
+  endpoint_public_access_cidrs = ["${chomp(data.http.my_ip.response_body)}/32"]
 
   enable_cluster_creator_admin_permissions = true
 

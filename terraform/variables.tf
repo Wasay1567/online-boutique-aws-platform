@@ -1,6 +1,6 @@
 variable "environment" {
   default = "dev"
-  type = string
+  type    = string
 }
 
 variable "vpc_name" {
