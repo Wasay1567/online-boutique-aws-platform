@@ -25,23 +25,23 @@ provider "aws" {
 }
 
 provider "kubernetes" {
-  host     = module.eks.cluster_endpoint
+  host                   = module.eks.cluster_endpoint
   cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
   exec {
     api_version = "client.authentication.k8s.io/v1beta1"
-    args = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
-    command = "aws"
+    args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
+    command     = "aws"
   }
 }
 
 provider "helm" {
   kubernetes = {
-    host     = module.eks.cluster_endpoint
+    host                   = module.eks.cluster_endpoint
     cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
     exec = {
       api_version = "client.authentication.k8s.io/v1beta1"
-      args = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
-      command = "aws"
+      args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
+      command     = "aws"
     }
   }
 }
@@ -173,7 +173,7 @@ module "eks" {
     Terraform   = "true"
   }
 
-  depends_on = [ module.vpc ]
+  depends_on = [module.vpc]
 }
 
 
@@ -197,9 +197,9 @@ resource "terraform_data" "cleanup_k8s_lbs" {
 }
 
 module "alb_pod_identity" {
-  source  = "terraform-aws-modules/eks-pod-identity/aws"
-  version = "~> 1.7"
-  name    = "aws-lbc"
+  source                          = "terraform-aws-modules/eks-pod-identity/aws"
+  version                         = "~> 1.7"
+  name                            = "aws-lbc"
   attach_aws_lb_controller_policy = true
   depends_on = [
     module.eks
@@ -219,11 +219,11 @@ resource "aws_eks_pod_identity_association" "lbc" {
 
 resource "kubernetes_service_account_v1" "service-account" {
   metadata {
-    name = "aws-load-balancer-controller"
+    name      = "aws-load-balancer-controller"
     namespace = "kube-system"
     labels = {
-      "app.kubernetes.io/name"= "aws-load-balancer-controller"
-      "app.kubernetes.io/component"= "controller"
+      "app.kubernetes.io/name"      = "aws-load-balancer-controller"
+      "app.kubernetes.io/component" = "controller"
     }
   }
   depends_on = [
@@ -241,30 +241,30 @@ resource "helm_release" "lb" {
     aws_eks_pod_identity_association.lbc
   ]
 
-  set = [ 
-  {
-    name  = "region"
-    value = "us-east-1"
-  },
-  {
-    name  = "vpcId"
-    value = module.vpc.vpc_id
-  },
-  {
-    name  = "image.repository"
-    value = "602401143452.dkr.ecr.us-east-1.amazonaws.com/amazon/aws-load-balancer-controller"
-  },
-  {
-    name  = "serviceAccount.create"
-    value = "false"
-  },
-  {
-    name  = "serviceAccount.name"
-    value = "aws-load-balancer-controller"
-  },
-  {
-    name  = "clusterName"
-    value = module.eks.cluster_name
-  }
+  set = [
+    {
+      name  = "region"
+      value = "us-east-1"
+    },
+    {
+      name  = "vpcId"
+      value = module.vpc.vpc_id
+    },
+    {
+      name  = "image.repository"
+      value = "602401143452.dkr.ecr.us-east-1.amazonaws.com/amazon/aws-load-balancer-controller"
+    },
+    {
+      name  = "serviceAccount.create"
+      value = "false"
+    },
+    {
+      name  = "serviceAccount.name"
+      value = "aws-load-balancer-controller"
+    },
+    {
+      name  = "clusterName"
+      value = module.eks.cluster_name
+    }
   ]
 }
