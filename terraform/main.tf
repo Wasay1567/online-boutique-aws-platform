@@ -8,7 +8,14 @@ terraform {
       source  = "hashicorp/http"
       version = "~> 3.0"
     }
-
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "3.6.0"
+    }
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 3.0"
+    }
   }
 }
 
@@ -16,6 +23,29 @@ terraform {
 provider "aws" {
   region = "us-east-1"
 }
+
+provider "kubernetes" {
+  host     = module.eks.cluster_endpoint
+  cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    args = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
+    command = "aws"
+  }
+}
+
+provider "helm" {
+  kubernetes = {
+    host     = module.eks.cluster_endpoint
+    cluster_ca_certificate = base64decode(module.eks.cluster_certificate_authority_data)
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      args = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
+      command = "aws"
+    }
+  }
+}
+
 
 
 data "aws_availability_zones" "available_zones" {
@@ -142,78 +172,99 @@ module "eks" {
     Environment = var.environment
     Terraform   = "true"
   }
+
+  depends_on = [ module.vpc ]
 }
 
 
-# module "alb" {
-#   source = "terraform-aws-modules/alb/aws"
+resource "terraform_data" "cleanup_k8s_lbs" {
+  triggers_replace = {
+    cluster_name = module.eks.cluster_name
+    region       = "us-east-1"
+  }
 
-#   name    = var.alb_name
-#   vpc_id  = module.vpc.default_vpc_id
-#   subnets = module.vpc.public_subnets
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      aws eks update-kubeconfig --name ${self.triggers_replace.cluster_name} --region ${self.triggers_replace.region}
+      kubectl delete ingress --all --all-namespaces --ignore-not-found=true
+      kubectl delete svc --all --all-namespaces --field-selector spec.type=LoadBalancer --ignore-not-found=true
+      sleep 30
+    EOT
+  }
 
-#   # Security Group
-#   security_group_ingress_rules = {
-#     all_http = {
-#       from_port   = 80
-#       to_port     = 80
-#       ip_protocol = "tcp"
-#       description = "HTTP web traffic"
-#       cidr_ipv4   = "0.0.0.0/0"
-#     }
-#     all_https = {
-#       from_port   = 443
-#       to_port     = 443
-#       ip_protocol = "tcp"
-#       description = "HTTPS web traffic"
-#       cidr_ipv4   = "0.0.0.0/0"
-#     }
-#   }
-#   security_group_egress_rules = {
-#     all = {
-#       ip_protocol = "-1"
-#       cidr_ipv4   = "10.0.0.0/16"
-#     }
-#   }
+  depends_on = [module.eks]
+}
 
-#   access_logs = {
-#     bucket = "my-alb-logs"
-#   }
+module "alb_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "~> 1.7"
+  name    = "aws-lbc"
+  attach_aws_lb_controller_policy = true
+  depends_on = [
+    module.eks
+  ]
+}
 
+resource "aws_eks_pod_identity_association" "lbc" {
+  cluster_name    = module.eks.cluster_name
+  namespace       = "kube-system"
+  service_account = "aws-load-balancer-controller"
+  role_arn        = module.alb_pod_identity.iam_role_arn
+  depends_on = [
+    module.eks,
+    module.alb_pod_identity
+  ]
+}
 
-#   listeners = {
-#     ex-http-https-redirect = {
-#       port     = 80
-#       protocol = "HTTP"
-#       redirect = {
-#         port        = "443"
-#         protocol    = "HTTPS"
-#         status_code = "HTTP_301"
-#       }
-#     }
-#     ex-https = {
-#       port            = 443
-#       protocol        = "HTTPS"
-#       certificate_arn = "arn:aws:iam::123456789012:server-certificate/test_cert-123456789012"
+resource "kubernetes_service_account_v1" "service-account" {
+  metadata {
+    name = "aws-load-balancer-controller"
+    namespace = "kube-system"
+    labels = {
+      "app.kubernetes.io/name"= "aws-load-balancer-controller"
+      "app.kubernetes.io/component"= "controller"
+    }
+  }
+  depends_on = [
+    module.eks
+  ]
+}
 
-#       forward = {
-#         target_group_key = "ex-instance"
-#       }
-#     }
-#   }
+resource "helm_release" "lb" {
+  name       = "aws-load-balancer-controller"
+  repository = "https://aws.github.io/eks-charts"
+  chart      = "aws-load-balancer-controller"
+  namespace  = "kube-system"
+  depends_on = [
+    kubernetes_service_account_v1.service-account,
+    aws_eks_pod_identity_association.lbc
+  ]
 
-#   target_groups = {
-#     ex-instance = {
-#       name_prefix      = "h1"
-#       protocol         = "HTTP"
-#       port             = 80
-#       target_type      = "instance"
-#       target_id        = "i-0f6d38a07d50d080f"
-#     }
-#   }
-
-#   tags = {
-#     Environment = "Development"
-#     terraform = true
-#   }
-# }
+  set = [ 
+  {
+    name  = "region"
+    value = "us-east-1"
+  },
+  {
+    name  = "vpcId"
+    value = module.vpc.vpc_id
+  },
+  {
+    name  = "image.repository"
+    value = "602401143452.dkr.ecr.us-east-1.amazonaws.com/amazon/aws-load-balancer-controller"
+  },
+  {
+    name  = "serviceAccount.create"
+    value = "false"
+  },
+  {
+    name  = "serviceAccount.name"
+    value = "aws-load-balancer-controller"
+  },
+  {
+    name  = "clusterName"
+    value = module.eks.cluster_name
+  }
+  ]
+}
