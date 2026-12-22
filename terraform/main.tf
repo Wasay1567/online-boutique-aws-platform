@@ -172,8 +172,6 @@ module "eks" {
     Environment = var.environment
     Terraform   = "true"
   }
-
-  depends_on = [module.vpc]
 }
 
 

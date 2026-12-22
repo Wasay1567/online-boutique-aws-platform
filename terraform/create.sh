@@ -7,8 +7,9 @@ if ! terraform validate; then
     exit 1
 fi
 
-if [[ $(terraform plan -out=tfplan.out 2>&1 >/dev/tty) ]]; then 
-    echo "Error occured while terraform"
+if ! terraform plan -out=tfplan.out; then 
+    echo "Error occured while creating terraform plan"
+    exit 1
 else
     echo "Terraform plan created successfully"
 fi
