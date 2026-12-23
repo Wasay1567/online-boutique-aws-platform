@@ -9,7 +9,11 @@ locals {
 resource "kubernetes_manifest" "bundle" {
   for_each = {
     for m in local.manifests :
-    "${m.kind}/${try(m.metadata.namespace, "cluster")}/${m.metadata.name}" => m
+    "${m.kind}/${try(m.metadata.namespace, "cluster")}/${m.metadata.name}" => merge(m, {
+      metadata = merge(m.metadata, {
+        namespace = try(m.metadata.namespace, "default")
+      })
+    })
     if m.metadata.name != "frontend-external"
   }
   manifest   = each.value
