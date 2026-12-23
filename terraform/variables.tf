@@ -18,3 +18,15 @@ variable "eks_cluster_name" {
 variable "alb_name" {
   default = "online-boutique-alb"
 }
+
+variable "domain_name" {
+  default = "kineticworkflows.co"
+}
+
+variable "subdomain" {
+  default = "shop"
+}
+
+variable "frontend-ingress-name" {
+  default = "frontend-ingress"
+}
