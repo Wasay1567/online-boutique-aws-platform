@@ -9,7 +9,7 @@ locals {
 }
 
 resource "aws_acm_certificate" "cert" {
-  domain_name       = var.domain_name
+  domain_name       = local.full_domain
   validation_method = "DNS"
 
   tags = {
@@ -50,10 +50,10 @@ resource "aws_acm_certificate_validation" "cert" {
 resource "cloudflare_dns_record" "primary-cname-record" {
   zone_id = data.cloudflare_zone.main.id
   name    = var.subdomain
-  ttl     = 3600
+  ttl     = 1
   type    = "CNAME"
   content = kubernetes_ingress_v1.frontend-ingress.status.0.load_balancer.0.ingress.0.hostname
-  proxied = false
+  proxied = true
 
   depends_on = [kubernetes_ingress_v1.frontend-ingress]
 }
