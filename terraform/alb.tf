@@ -74,7 +74,8 @@ resource "helm_release" "lb" {
 resource "kubernetes_ingress_v1" "frontend-ingress" {
   depends_on = [
     kubernetes_manifest.bundle,
-    helm_release.lb
+    helm_release.lb,
+    terraform_data.cleanup_k8s_lbs
   ]
   wait_for_load_balancer = true
   metadata {

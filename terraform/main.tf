@@ -141,5 +141,9 @@ resource "terraform_data" "cleanup_k8s_lbs" {
     EOT
   }
 
-  depends_on = [module.eks]
+  depends_on = [
+    module.vpc,
+    module.eks, 
+    helm_release.lb
+  ]
 }
